@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, tick } from "svelte";
   import type { LintResult, LintProgram } from "color-buddy-palette-lint";
   import type { Palette } from "color-buddy-palette";
   import { lint } from "../lib/api-calls";
@@ -10,12 +11,14 @@
   import { buttonStyle } from "../lib/styles";
   import configStore from "../stores/config-store";
   import Tooltip from "../components/Tooltip.svelte";
+  import { dealWithFocusEvent } from "../lib/utils";
+  import focusStore from "../stores/focus-store";
 
   import { typeToImg } from "../constants";
   let lintData: { results: LintResult[]; size: number }[] = [];
   async function runLints(pal: Palette) {
     const results = [];
-    for (let i = 1; i < pal.colors.length; i++) {
+    for (let i = 1; i <= pal.colors.length; i++) {
       const colors = pal.colors.slice(0, i);
       const subPal: Palette = { ...pal, colors };
       const lintResults: LintResult[] = await lint(subPal, true);
@@ -26,6 +29,80 @@
     }
     lintData = results;
   }
+
+  // ---- bump-chart style bands connecting the same lint across columns ----
+  let container: HTMLDivElement;
+  let bands: { id: string; d: string; color: string }[] = [];
+  let svgWidth = 0;
+  let svgHeight = 0;
+
+  function colorForId(id: string) {
+    let hash = 0;
+    for (let i = 0; i < id.length; i++) {
+      hash = (hash * 31 + id.charCodeAt(i)) | 0;
+    }
+    return `hsl(${Math.abs(hash) % 360}, 65%, 65%)`;
+  }
+
+  function computeBands() {
+    if (!container) return;
+    const box = container.getBoundingClientRect();
+    svgWidth = container.scrollWidth;
+    svgHeight = container.scrollHeight;
+    const nodes = container.querySelectorAll<HTMLElement>("[data-lint-id]");
+    // id -> col -> rect
+    const byId = new Map<
+      string,
+      Map<number, { left: number; right: number; y: number }>
+    >();
+    nodes.forEach((node) => {
+      const id = node.dataset.lintId!;
+      const col = Number(node.dataset.col);
+      const r = node.getBoundingClientRect();
+      const left = r.left - box.left + container.scrollLeft;
+      const top = r.top - box.top + container.scrollTop;
+      if (!byId.has(id)) byId.set(id, new Map());
+      byId.get(id)!.set(col, {
+        left,
+        right: left + r.width,
+        y: top + r.height / 2,
+      });
+    });
+    const newBands: typeof bands = [];
+    byId.forEach((cols, id) => {
+      const sorted = [...cols.keys()].sort((a, b) => a - b);
+      let d = "";
+      let prevCol: number | null = null;
+      for (const col of sorted) {
+        const pt = cols.get(col)!;
+        if (prevCol !== null && col === prevCol + 1) {
+          const prev = cols.get(prevCol)!;
+          const mid = (prev.right + pt.left) / 2;
+          d += ` C ${mid} ${prev.y}, ${mid} ${pt.y}, ${pt.left} ${pt.y}`;
+        } else {
+          // start a new run (first appearance, or reappearance after a gap)
+          d += ` M ${pt.left} ${pt.y}`;
+        }
+        d += ` L ${pt.right} ${pt.y}`;
+        prevCol = col;
+      }
+      newBands.push({ id, d: d.trim(), color: colorForId(id) });
+    });
+    bands = newBands;
+  }
+
+  async function scheduleBands() {
+    await tick();
+    computeBands();
+  }
+  $: (lintData, container, scheduleBands());
+
+  let resizeObserver: ResizeObserver | null = null;
+  $: if (container && !resizeObserver) {
+    resizeObserver = new ResizeObserver(() => computeBands());
+    resizeObserver.observe(container);
+  }
+  onDestroy(() => resizeObserver?.disconnect());
   $: currentPal = $colorStore.palettes[$colorStore.currentPal];
   $: {
     if ($configStore.showSequenceEffects) {
@@ -66,22 +143,64 @@
       {/if}
     </button>
   </div>
-  <div class="flex px-4 w-full overflow-x-auto">
+  <div
+    class="flex gap-3 px-4 py-2 w-full overflow-x-auto relative"
+    bind:this={container}
+    on:load|capture={computeBands}
+  >
     {#if $configStore.showSequenceEffects}
+      <svg
+        class="absolute top-0 left-0 pointer-events-none"
+        width={svgWidth}
+        height={svgHeight}
+        aria-hidden="true"
+      >
+        {#each bands as band (band.id)}
+          <path
+            d={band.d}
+            fill="none"
+            stroke={band.color}
+            stroke-width="12"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            opacity="0.45"
+          />
+        {/each}
+      </svg>
       {#each currentPal.colors as color, index}
-        <div class="flex flex-col items-center">
-          <div
-            class="w-8 h-8 rounded-full flex items-center justify-center text-xs"
-            style="background-color: {color.toHex()}"
+        {@const isFocused = $focusStore.focusedColors.includes(index)}
+        <div class="flex flex-col items-center relative">
+          <button
+            class="flex items-center justify-center text-xs relative w-8 h-8"
+            on:click={(e) => {
+              focusStore.setColors(
+                dealWithFocusEvent(e, index, $focusStore.focusedColors),
+              );
+            }}
           >
-            <div class:text-white={color.luminance() < 0.3}>
-              {lintData[index - 1]?.results.length || 0}
+            <div
+              class="transition-all w-8 h-8 rounded-full text-xs absolute {isFocused
+                ? 'top-[-5px]'
+                : 'top-0'}"
+              style="background-color: {color.toHex()}"
+            ></div>
+            <div
+              class:text-white={color.luminance() < 0.3}
+              class="transition-all absolute {isFocused
+                ? 'top-[2px]'
+                : 'top-2'}"
+            >
+              {lintData[index]?.results.length || 0}
             </div>
-          </div>
+          </button>
           <div>
-            {#each lintData[index - 1]?.results || [] as lintResult}
+            {#each lintData[index]?.results || [] as lintResult}
               {#if lintResult.kind === "success"}
-                <div class="flex items-center gap-2">
+                <div
+                  class="flex items-center gap-2"
+                  data-lint-id={lintResult.lintProgram.id}
+                  data-col={index}
+                >
                   <EvalResponse
                     {lintResult}
                     positionAlongRightEdge={true}

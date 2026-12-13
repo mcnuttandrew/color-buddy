@@ -27,6 +27,7 @@ interface StoreData {
   scatterplotMode: "moving" | "putting";
   selectedFolder: { isPreMade: boolean; name: string };
   showColorBackground: "always show" | "show on drag" | "never show";
+  showSequenceEffects: boolean;
   showGamutMarkers: boolean;
   showIssuesOnLeft: boolean;
   tempPal: Palette | undefined;
@@ -62,6 +63,7 @@ const InitialStore: StoreData = {
   selectedFolder: { isPreMade: false, name: "" },
   scatterplotMode: "moving",
   showColorBackground: "show on drag",
+  showSequenceEffects: false,
   showGamutMarkers: true,
   showIssuesOnLeft: true,
   tempPal: undefined,
@@ -196,6 +198,8 @@ function createStore() {
       persist((old) => ({ ...old, compareDiff: n })),
     setNewExampleModalTarget: (n: StoreData["newExampleModalTarget"]) =>
       persist((old) => ({ ...old, newExampleModalTarget: n })),
+    setShowSequenceEffects: (n: StoreData["showSequenceEffects"]) =>
+      persist((old) => ({ ...old, showSequenceEffects: n })),
   };
 }
 

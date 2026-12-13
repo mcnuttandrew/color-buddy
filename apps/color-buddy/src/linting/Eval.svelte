@@ -16,6 +16,7 @@
   import { lintGroupNames, typeToImg } from "../constants";
   import Tooltip from "../components/Tooltip.svelte";
   import QuestionIcon from "virtual:icons/fa6-solid/circle-question";
+  import LintFlow from "./LintFlow.svelte";
 
   import { loadLints } from "../lib/api-calls";
 
@@ -42,7 +43,7 @@
       }
       return acc;
     },
-    {} as Record<string, LintResult[]>
+    {} as Record<string, LintResult[]>,
   );
 
   function setGroupTo(checks: LintResult[], ignore: boolean) {
@@ -131,7 +132,7 @@
 <div class="flex h-full">
   <div class="flex flex-col ml-2">
     <div class="overflow-auto h-full mb-28 px-2">
-      <!-- lint group -->
+      <LintFlow />
       <div class="flex flex-wrap">
         {#each groupNames as lintGroup}
           <div class="border border-stone-200 bg-white max-w-md w-full m-2">
@@ -158,9 +159,9 @@
                     on:click={() =>
                       setGroupTo(
                         lintGroups[lintGroup].filter(
-                          (x) => x.kind !== "invalid"
+                          (x) => x.kind !== "invalid",
                         ) || [],
-                        true
+                        true,
                       )}
                   >
                     <IgnoreIcon class="h-4 w-4" />

@@ -47,20 +47,22 @@
   function computeBands() {
     if (!container) return;
     const box = container.getBoundingClientRect();
-    svgWidth = container.scrollWidth;
-    svgHeight = container.scrollHeight;
     const nodes = container.querySelectorAll<HTMLElement>("[data-lint-id]");
     // id -> col -> rect
     const byId = new Map<
       string,
       Map<number, { left: number; right: number; y: number }>
     >();
+    let maxRight = 0;
+    let maxBottom = 0;
     nodes.forEach((node) => {
       const id = node.dataset.lintId!;
       const col = Number(node.dataset.col);
       const r = node.getBoundingClientRect();
       const left = r.left - box.left + container.scrollLeft;
       const top = r.top - box.top + container.scrollTop;
+      maxRight = Math.max(maxRight, left + r.width);
+      maxBottom = Math.max(maxBottom, top + r.height);
       if (!byId.has(id)) byId.set(id, new Map());
       byId.get(id)!.set(col, {
         left,
@@ -89,6 +91,10 @@
       newBands.push({ id, d: d.trim(), color: colorForId(id) });
     });
     bands = newBands;
+    // size the svg to the icons (not scrollWidth, which would include the svg
+    // itself and so could never shrink)
+    svgWidth = maxRight + 8;
+    svgHeight = maxBottom + 8;
   }
 
   async function scheduleBands() {
@@ -113,7 +119,7 @@
   }
 </script>
 
-<div class="border border-stone-200 bg-white w-full m-2">
+<div class="border border-stone-200 bg-white m-2 min-w-0">
   <div
     class="flex justify-between items-center mb-2 bg-stone-100 pl-2 pr-1 py-1"
   >
@@ -144,7 +150,8 @@
     </button>
   </div>
   <div
-    class="flex gap-3 px-4 py-2 w-full overflow-x-auto relative"
+    class="flex gap-3 px-4 py-2 overflow-x-auto relative"
+    style="width: 0; min-width: 100%;"
     bind:this={container}
     on:load|capture={computeBands}
   >
